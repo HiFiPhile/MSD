@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -33,8 +35,6 @@ sealed interface Alert {
     data class QueryStateFailure(val error: String) : Alert
 
     data class ApplyStateFailure(val error: String) : Alert
-
-    data object ReapplyRequired : Alert
 
     data object NotLocalFile : Alert
 
@@ -96,12 +96,15 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         get() = getApplication()
     private val prefs = Preferences(context)
 
-    private var operationsInProgress = 0
+    // The switches always reflect the real USB state, so everything that reads or changes the state
+    // must be serialized. Otherwise, eg. the refresh when returning from the file picker could
+    // overwrite the image that was just picked.
+    private val stateLock = Mutex()
 
     private val _alerts = MutableStateFlow<List<Alert>>(emptyList())
     val alerts = _alerts.asStateFlow()
 
-    private val _canAct = MutableStateFlow(false)
+    private val _canAct = MutableStateFlow(true)
     val canAct = _canAct.asStateFlow()
 
     private val _devices = MutableStateFlow<List<UiDeviceInfo>>(emptyList())
@@ -110,88 +113,106 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val _activeFunctions = MutableStateFlow<Map<String, String>>(emptyMap())
     val activeFunctions = _activeFunctions.asStateFlow()
 
-    init {
-        refreshUsbState()
-    }
-
-    private fun refreshUiLock() {
-        _canAct.update { operationsInProgress == 0 }
-    }
-
     @WorkerThread
     private fun openFd(uri: Uri, mode: String): ParcelFileDescriptor =
         context.contentResolver.openFileDescriptor(uri, mode)
             ?: throw IOException("File provider recently crashed for $uri")
 
     private suspend fun <T> withLockedUi(block: suspend () -> T): T {
-        operationsInProgress += 1
-        refreshUiLock()
+        return stateLock.withLock {
+            _canAct.update { false }
 
-        try {
-            return block()
-        } finally {
-            operationsInProgress -= 1
-            refreshUiLock()
+            try {
+                block()
+            } finally {
+                _canAct.update { true }
+            }
         }
     }
 
+    /** Reload the devices and the actual USB state without blocking the UI. */
     fun refreshUsbState() {
         viewModelScope.launch {
-            withLockedUi {
-                var functions = emptyMap<String, String>()
-                var activeDevices = emptyList<DeviceInfo>()
-
-                try {
-                    withContext(Dispatchers.IO) {
-                        Client().use {
-                            functions = it.getFunctions()
-                            activeDevices = it.getMassStorage()
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to query USB state", e)
-                    _alerts.update { it + Alert.QueryStateFailure(e.alertMessage) }
-                }
-
-                val devices = mutableListOf<UiDeviceInfo>()
-
-                for ((uri, type) in prefs.devices) {
-                    var path: String? = null
-                    var size: Long? = null
-
-                    try {
-                        withContext(Dispatchers.IO) {
-                            openFd(uri, "r").use {
-                                path = getLocalPath(it)
-                                size = Os.lseek(it.fileDescriptor, 0, OsConstants.SEEK_END)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to query details of $uri", e)
-                        // Ignore this. The backing file likely got deleted. The user will get an
-                        // error message when they try to use this file.
-                    }
-
-                    // Given how low the kernel/hardware limit is for the number of mass storage
-                    // devices, a dumb linear search is fast enough.
-                    val activeDevice = activeDevices.find { it.uri.toFile().toString() == path }
-                    val deviceType = activeDevice?.type ?: type
-
-                    devices.add(UiDeviceInfo(
-                        uri = uri,
-                        localPath = path,
-                        type = deviceType,
-                        enabled = activeDevice != null,
-                        size = size,
-                    ))
-                }
-
-                sortDevices(devices)
-
-                _activeFunctions.update { functions }
-                _devices.update { devices }
+            stateLock.withLock {
+                loadUsbState()
             }
         }
+    }
+
+    /** Must be called with [stateLock] held. */
+    private suspend fun loadUsbState() {
+        var functions = emptyMap<String, String>()
+        var activeDevices = emptyList<DeviceInfo>()
+
+        try {
+            withContext(Dispatchers.IO) {
+                Client().use {
+                    functions = it.getFunctions()
+                    activeDevices = it.getMassStorage()
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to query USB state", e)
+            addAlert(Alert.QueryStateFailure(e.alertMessage))
+        }
+
+        val devices = mutableListOf<UiDeviceInfo>()
+
+        for ((uri, type) in prefs.devices) {
+            var path: String? = null
+            var size: Long? = null
+
+            try {
+                withContext(Dispatchers.IO) {
+                    openFd(uri, "r").use {
+                        path = getLocalPath(it)
+                        size = Os.lseek(it.fileDescriptor, 0, OsConstants.SEEK_END)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to query details of $uri", e)
+                // Ignore this. The backing file likely got deleted. The user will get an error
+                // message when they try to use this file.
+            }
+
+            // Given how low the kernel/hardware limit is for the number of mass storage devices, a
+            // dumb linear search is fast enough.
+            val activeDevice = activeDevices.find { it.uri.toFile().toString() == path }
+            val deviceType = activeDevice?.type ?: type
+
+            devices.add(UiDeviceInfo(
+                uri = uri,
+                localPath = path,
+                type = deviceType,
+                enabled = activeDevice != null,
+                size = size,
+            ))
+        }
+
+        sortDevices(devices)
+
+        _activeFunctions.update { functions }
+        _devices.update { devices }
+    }
+
+    /**
+     * Make USB match the enabled devices in [newDevices]. Must be called with [stateLock] held.
+     *
+     * @return Whether the USB configuration was changed successfully.
+     */
+    private suspend fun applyUsbState(newDevices: List<UiDeviceInfo>): Boolean = try {
+        withContext(Dispatchers.IO) {
+            Client().use {
+                it.setMassStorage(context, newDevices.filter(UiDeviceInfo::enabled).map { device ->
+                    DeviceInfo(device.uri, device.type)
+                })
+            }
+        }
+        true
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to set mass storage devices", e)
+        addAlert(Alert.ApplyStateFailure(e.alertMessage))
+        false
     }
 
     private fun writePrefs() {
@@ -200,59 +221,71 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Add a new device, initially turned off, or change the type of an existing device. */
     fun addDevice(uri: Uri, deviceType: DeviceType) {
         viewModelScope.launch {
             withLockedUi {
-                val newDevices = ArrayList(devices.value)
-                val index = newDevices.indexOfFirst { it.uri == uri }
-
-                if (index >= 0) {
-                    newDevices[index] = newDevices[index].copy(type = deviceType)
-                } else {
-                    var path: String
-                    var size: Long
-
-                    try {
-                        withContext(Dispatchers.IO) {
-                            openFd(uri, "r").use {
-                                rejectAppFuse(getLocalPath(it))
-                                ensureRegularFile(it)
-                                path = getLocalPath(it)
-                                size = Os.lseek(it.fileDescriptor, 0, OsConstants.SEEK_END)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed to check image: $uri", e)
-                        _alerts.update { it + Alert.NotLocalFile }
-                        return@withLockedUi
-                    }
-
-                    newDevices.add(UiDeviceInfo(
-                        uri = uri,
-                        localPath = path,
-                        type = deviceType,
-                        enabled = true,
-                        size = size,
-                    ))
-
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                }
-
-                sortDevices(newDevices)
-
-                _devices.update { newDevices }
-
-                // Add to persistent settings as well.
-                writePrefs()
-
-                if (Alert.ReapplyRequired !in _alerts.value) {
-                    _alerts.update { it + Alert.ReapplyRequired }
-                }
+                addDeviceLocked(uri, deviceType)
             }
         }
+    }
+
+    /** Must be called with [stateLock] held. */
+    private suspend fun addDeviceLocked(uri: Uri, deviceType: DeviceType) {
+        val newDevices = ArrayList(devices.value)
+        val index = newDevices.indexOfFirst { it.uri == uri }
+
+        if (index >= 0) {
+            newDevices[index] = newDevices[index].copy(type = deviceType)
+
+            // The computer is already using this device, so reconnect it with the new parameters.
+            if (newDevices[index].enabled && !applyUsbState(newDevices)) {
+                loadUsbState()
+                return
+            }
+        } else {
+            var path: String
+            var size: Long
+
+            try {
+                withContext(Dispatchers.IO) {
+                    openFd(uri, "r").use {
+                        rejectAppFuse(getLocalPath(it))
+                        ensureRegularFile(it)
+                        path = getLocalPath(it)
+                        size = Os.lseek(it.fileDescriptor, 0, OsConstants.SEEK_END)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to check image: $uri", e)
+                addAlert(Alert.NotLocalFile)
+                return
+            }
+
+            // Turning on a device reconnects USB, which would interrupt other devices that are in
+            // use. Leave that up to the user.
+            newDevices.add(UiDeviceInfo(
+                uri = uri,
+                localPath = path,
+                type = deviceType,
+                enabled = false,
+                size = size,
+            ))
+
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+
+        sortDevices(newDevices)
+
+        _devices.update { newDevices }
+
+        // Add to persistent settings as well.
+        writePrefs()
+
+        loadUsbState()
     }
 
     enum class OpenMode {
@@ -282,68 +315,68 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to truncate image: $uri", e)
-                    _alerts.update { it + createAlert(e.toSingleLineString()) }
+                    addAlert(createAlert(e.toSingleLineString()))
                     return@withLockedUi
                 }
 
-                addDevice(uri, DeviceType.DISK_RW)
+                addDeviceLocked(uri, DeviceType.DISK_RW)
             }
         }
     }
 
     fun removeDevice(uri: Uri) {
-        // It's not documented, but this can throw an exception when trying to release a previously
-        // persisted URI that's associated with an app that's no longer installed.
-        try {
-            context.contentResolver.releasePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "Error when releasing persisted URI permission for: $uri", e)
-        }
-
-        _devices.update { devices -> devices.filter { it.uri != uri } }
-
-        // Remove from persistent settings as well.
-        writePrefs()
-    }
-
-    fun toggleDevice(uri: Uri, enabled: Boolean) {
-        _devices.update { devices ->
-            devices.map {
-                if (it.uri == uri) {
-                    it.copy(enabled = enabled)
-                } else {
-                    it
-                }
-            }
-        }
-
-        // No persistent settings to modify.
-    }
-
-    fun setMassStorage() {
         viewModelScope.launch {
             withLockedUi {
-                try {
-                    withContext(Dispatchers.IO) {
-                        Client().use {
-                            it.setMassStorage(context, devices.value.mapNotNull { device ->
-                                if (device.enabled) {
-                                    DeviceInfo(device.uri, device.type)
-                                } else {
-                                    null
-                                }
-                            })
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Failed to set mass storage devices", e)
-                    _alerts.update { it + Alert.ApplyStateFailure(e.alertMessage) }
+                val [removed, remaining] = devices.value.partition { it.uri == uri }
+
+                // Keep the device in the list if the computer still has access to it.
+                if (removed.any { it.enabled } && !applyUsbState(remaining)) {
+                    loadUsbState()
+                    return@withLockedUi
                 }
 
-                refreshUsbState()
+                // It's not documented, but this can throw an exception when trying to release a
+                // previously persisted URI that's associated with an app that's no longer
+                // installed.
+                try {
+                    context.contentResolver.releasePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error when releasing persisted URI permission for: $uri", e)
+                }
+
+                _devices.update { remaining }
+
+                // Remove from persistent settings as well.
+                writePrefs()
+
+                loadUsbState()
+            }
+        }
+    }
+
+    /** Connect or disconnect a device immediately. */
+    fun toggleDevice(uri: Uri, enabled: Boolean) {
+        viewModelScope.launch {
+            withLockedUi {
+                _devices.update { devices ->
+                    devices.map {
+                        if (it.uri == uri) {
+                            it.copy(enabled = enabled)
+                        } else {
+                            it
+                        }
+                    }
+                }
+
+                // No persistent settings to modify.
+
+                applyUsbState(devices.value)
+
+                // If the change failed, this flips the switch back to the actual state.
+                loadUsbState()
             }
         }
     }
@@ -353,6 +386,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun addAlert(alert: Alert) {
-        _alerts.update { it + alert }
+        // The state is refreshed often. Don't queue up the same error repeatedly.
+        _alerts.update { if (alert in it) it else it + alert }
     }
 }

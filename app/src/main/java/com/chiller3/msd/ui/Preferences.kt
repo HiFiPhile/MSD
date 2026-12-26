@@ -154,6 +154,33 @@ fun PreferenceCategory(
     }
 }
 
+/** Explanatory text for the group of preferences above it. */
+@Composable
+fun PreferenceFooter(
+    text: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    segmentedGap: Dp = PreferenceDefaults.SegmentedGap,
+) {
+    Box(
+        modifier = Modifier
+            .widthIn(max = PreferenceDefaults.MaxWidth)
+            .fillMaxWidth()
+            .padding(
+                start = PreferenceDefaults.CategoryHorizontalPadding,
+                top = PreferenceDefaults.CategoryBottomPadding - segmentedGap,
+                end = PreferenceDefaults.CategoryHorizontalPadding,
+            )
+            .then(modifier),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+        ) {
+            ProvideTextStyle(value = MaterialTheme.typography.bodyMedium, content = text)
+        }
+    }
+}
+
 @Composable
 fun Preference(
     onClick: () -> Unit,

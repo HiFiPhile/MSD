@@ -118,7 +118,11 @@ fun ImageSizeDialog(
 @Composable
 private fun buildMessage(action: ImageSizeAction) = buildString {
     when (action) {
-        ImageSizeAction.Create -> append(stringResource(R.string.dialog_image_size_create_message))
+        ImageSizeAction.Create -> {
+            append(stringResource(R.string.dialog_image_size_create_message))
+            append("\n\n")
+            append(stringResource(R.string.dialog_image_size_create_blank_message))
+        }
         is ImageSizeAction.Resize ->
             append(stringResource(R.string.dialog_image_size_resize_message, action.existingSize))
     }

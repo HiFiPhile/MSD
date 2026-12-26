@@ -6,7 +6,6 @@
 <resources>
     <!-- Preference headers -->
     <string name="pref_header_devices">Devices</string>
-    <string name="pref_header_usb">USB</string>
     <string name="pref_header_about">About</string>
     <string name="pref_header_debug">Debug</string>
 
@@ -16,17 +15,16 @@
     <string name="pref_device_name_cdrom">CD-ROM</string>
     <string name="pref_device_name_disk_ro">Read-only disk</string>
     <string name="pref_device_name_disk_rw">Writable disk</string>
-
-    <!-- USB preferences -->
-    <string name="pref_active_functions_name">Active USB gadget functions</string>
-    <string name="pref_active_functions_desc_none">(No active functions. Press to refresh.)</string>
-    <string name="pref_enable_mass_storage_name">Apply settings</string>
-    <string name="pref_enable_mass_storage_desc">Enable or disable emulating the specified mass storage devices.</string>
+    <string name="pref_device_unavailable">Image file not found</string>
+    <string name="pref_devices_footer_disconnected">Turn on a device to connect it to the computer as a USB drive.</string>
+    <string name="pref_devices_footer_connected">Shared over USB. Eject the drives on the computer before making changes here, because every change briefly reconnects USB.</string>
 
     <!-- About "preference" -->
     <string name="pref_version_name">Version</string>
 
     <!-- Debug preferences -->
+    <string name="pref_active_functions_name">Active USB gadget functions</string>
+    <string name="pref_active_functions_desc_none">(No active functions. Press to refresh.)</string>
     <string name="pref_open_log_dir_name">Open log directory</string>
     <string name="pref_open_log_dir_desc">Open the log directory in the system file manager (DocumentsUI).</string>
 
@@ -35,7 +33,6 @@
     <string name="dialog_error_details_title">Error details</string>
     <string name="alert_query_state_failure">Failed to query USB controller state.</string>
     <string name="alert_apply_state_failure">Failed to configure USB controller.</string>
-    <string name="alert_reapply_required">The changes will take effect the next time the settings are applied.</string>
     <string name="alert_not_local_file">Failed to add image because it is not a local file.</string>
     <string name="alert_not_local_file_details">The image could not be added because it is not a local file. Even if the third party app goes through the effort to provide a file descriptor supporting random access, Android\'s limitations on reopening files prevents it from being used.</string>
     <string name="alert_create_image_failure">Failed to create new writable disk image.</string>
@@ -54,11 +51,12 @@
     <string name="dialog_device_switch_cdrom">Switch to CD-ROM</string>
     <string name="dialog_device_switch_disk_ro">Switch to read-only disk</string>
     <string name="dialog_device_switch_disk_rw">Switch to writable disk</string>
-    <string name="dialog_device_delete">Delete device</string>
+    <string name="dialog_device_delete">Remove from list</string>
 
     <!-- Image size dialog -->
     <string name="dialog_image_size_title">Image size</string>
     <string name="dialog_image_size_create_message">The image will be created as a sparse file. The image will start consuming space on disk only after data is written to it.</string>
+    <string name="dialog_image_size_create_blank_message">The new image is blank. After turning it on, format it from the computer.</string>
     <string name="dialog_image_size_resize_message">Resize the existing image from %1$d B. Note that this does not change the contents of the image. It will need to be manually repartitioned to make use of any extra space.</string>
     <string name="dialog_image_size_units_message">Both IEC (KiB/MiB/GiB) and SI (KB/MB/GB) suffixes are supported.</string>
     <string name="dialog_image_size_truncate_warning">This is smaller than the original size. Truncating the image may lead to data loss.</string>

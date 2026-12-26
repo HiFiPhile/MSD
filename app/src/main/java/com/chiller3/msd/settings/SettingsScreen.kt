@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Environment
 import android.os.Parcelable
 import android.provider.DocumentsContract
+import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chiller3.msd.BuildConfig
@@ -44,6 +46,7 @@ import com.chiller3.msd.ui.BetterSegmentedShapes
 import com.chiller3.msd.ui.Preference
 import com.chiller3.msd.ui.PreferenceCategory
 import com.chiller3.msd.ui.PreferenceColumn
+import com.chiller3.msd.ui.PreferenceFooter
 import com.chiller3.msd.ui.SplitSwitchPreference
 import com.chiller3.msd.ui.betterSegmentedShapes
 import com.chiller3.msd.ui.theme.AppTheme
@@ -70,6 +73,13 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
     val canAct by viewModel.canAct.collectAsStateWithLifecycle()
     val devices by viewModel.devices.collectAsStateWithLifecycle()
     val activeFunctions by viewModel.activeFunctions.collectAsStateWithLifecycle()
+
+    // The USB state can change while the app is in the background, eg. when the USB mode is changed.
+    LifecycleResumeEffect(viewModel) {
+        viewModel.refreshUsbState()
+
+        onPauseOrDispose {}
+    }
 
     var partialState by rememberSaveable { mutableStateOf<PartialState?>(null) }
 
@@ -105,8 +115,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                         resources.getString(R.string.alert_query_state_failure)
                     is Alert.ApplyStateFailure ->
                         resources.getString(R.string.alert_apply_state_failure)
-                    is Alert.ReapplyRequired ->
-                        resources.getString(R.string.alert_reapply_required)
                     is Alert.NotLocalFile ->
                         resources.getString(R.string.alert_not_local_file)
                     is Alert.CreateImageFailure ->
@@ -121,7 +129,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
                 val details = when (alert) {
                     is Alert.QueryStateFailure -> alert.error
                     is Alert.ApplyStateFailure -> alert.error
-                    is Alert.ReapplyRequired -> null
                     is Alert.NotLocalFile ->
                         resources.getString(R.string.alert_not_local_file_details)
                     is Alert.CreateImageFailure -> alert.error
@@ -182,9 +189,6 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
             onActiveFunctions = {
                 viewModel.refreshUsbState()
             },
-            onApplySettings = {
-                viewModel.setMassStorage()
-            },
             onDebugModeChange = { enabled ->
                 prefs.isDebugMode = enabled
                 reloadPrefs++
@@ -231,7 +235,6 @@ private fun SettingsContent(
     onImageCreate: (Long) -> Unit,
     onImageResize: (Uri, Long) -> Unit,
     onActiveFunctions: () -> Unit,
-    onApplySettings: () -> Unit,
     onDebugModeChange: (Boolean) -> Unit,
     onSourceRepoOpen: () -> Unit,
     onOpenLogDir: () -> Unit,
@@ -248,59 +251,37 @@ private fun SettingsContent(
             )
         }
 
-        item(key = "add_device") {
-            Preference(
-                onClick = { showDeviceDialog = DeviceDialogType.New },
-                enabled = canAct,
-                shapes = if (devices.isEmpty()) {
-                    BetterSegmentedShapes.single()
-                } else {
-                    BetterSegmentedShapes.top()
-                },
-                title = { Text(text = stringResource(R.string.pref_add_device_name)) },
-                summary = { Text(text = stringResource(R.string.pref_add_device_desc)) },
-                modifier = Modifier.animateItem(),
-            )
-        }
-
         itemsIndexed(devices, key = { _, device -> device.uri }) { index, device ->
             SplitSwitchPreference(
                 onClick = { showDeviceDialog = DeviceDialogType.Existing(device) },
                 checked = device.enabled,
                 onCheckedChange = { onDeviceToggle(device, it) },
                 enabled = canAct,
-                shapes = betterSegmentedShapes(index = index + 1, count = devices.size + 1),
+                shapes = betterSegmentedShapes(index = index, count = devices.size + 1),
                 title = { Text(text = deviceTitle(device)) },
-                summary = { Text(text = device.localPath ?: device.uri.formattedString) },
+                summary = { Text(text = deviceSummary(device)) },
                 modifier = Modifier.animateItem(),
             )
         }
 
-        item(key = "usb") {
-            PreferenceCategory(
-                title = { Text(text = stringResource(R.string.pref_header_usb)) },
-                modifier = Modifier.animateItem(),
-            )
-        }
-
-        item(key = "active_functions") {
+        item(key = "add_device") {
             Preference(
-                onClick = onActiveFunctions,
-                shapes = BetterSegmentedShapes.top(),
-                title = { Text(text = stringResource(R.string.pref_active_functions_name)) },
-                summary = { Text(text = activeFunctionsSummary(activeFunctions)) },
+                onClick = { showDeviceDialog = DeviceDialogType.New },
+                enabled = canAct,
+                shapes = betterSegmentedShapes(index = devices.size, count = devices.size + 1),
+                title = { Text(text = stringResource(R.string.pref_add_device_name)) },
+                summary = { Text(text = stringResource(R.string.pref_add_device_desc)) },
                 modifier = Modifier.animateItem(),
             )
         }
 
-        item(key = "apply_settings") {
-            Preference(
-                onClick = onApplySettings,
-                shapes = BetterSegmentedShapes.bottom(),
-                title = { Text(text = stringResource(R.string.pref_enable_mass_storage_name)) },
-                summary = { Text(text = stringResource(R.string.pref_enable_mass_storage_desc)) },
-                modifier = Modifier.animateItem(),
-            )
+        if (devices.isNotEmpty()) {
+            item(key = "devices_footer") {
+                PreferenceFooter(
+                    text = { Text(text = devicesFooter(devices)) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
         }
 
         item(key = "about") {
@@ -329,10 +310,20 @@ private fun SettingsContent(
                 )
             }
 
+            item(key = "active_functions") {
+                Preference(
+                    onClick = onActiveFunctions,
+                    shapes = BetterSegmentedShapes.top(),
+                    title = { Text(text = stringResource(R.string.pref_active_functions_name)) },
+                    summary = { Text(text = activeFunctionsSummary(activeFunctions)) },
+                    modifier = Modifier.animateItem(),
+                )
+            }
+
             item(key = "open_log_dir") {
                 Preference(
                     onClick = onOpenLogDir,
-                    shapes = BetterSegmentedShapes.single(),
+                    shapes = BetterSegmentedShapes.bottom(),
                     title = { Text(text = stringResource(R.string.pref_open_log_dir_name)) },
                     summary = { Text(text = stringResource(R.string.pref_open_log_dir_desc)) },
                     modifier = Modifier.animateItem(),
@@ -389,8 +380,38 @@ private fun SettingsContent(
     }
 }
 
+private val REGEX_EMULATED_STORAGE = Regex("^/(?:mnt/user/\\d+|storage)/emulated/\\d+/")
+
+/** Hide the implementation detail of where the internal storage is mounted. */
+@SuppressLint("SdCardPath")
+private fun displayPath(device: UiDeviceInfo) =
+    device.localPath?.replace(REGEX_EMULATED_STORAGE, "/sdcard/") ?: device.uri.formattedString
+
+private fun deviceTitle(device: UiDeviceInfo) =
+    displayPath(device).substringAfterLast('/').substringAfterLast(':')
+
 @Composable
-private fun deviceTitle(device: UiDeviceInfo) = when (device.type) {
+private fun deviceSummary(device: UiDeviceInfo) = buildString {
+    append(deviceTypeName(device.type))
+    append(" \u2022 ")
+    if (device.size != null) {
+        append(Formatter.formatShortFileSize(LocalContext.current, device.size))
+    } else {
+        append(stringResource(R.string.pref_device_unavailable))
+    }
+    append('\n')
+    append(displayPath(device))
+}
+
+@Composable
+private fun devicesFooter(devices: List<UiDeviceInfo>) = if (devices.any { it.enabled }) {
+    stringResource(R.string.pref_devices_footer_connected)
+} else {
+    stringResource(R.string.pref_devices_footer_disconnected)
+}
+
+@Composable
+private fun deviceTypeName(type: DeviceType) = when (type) {
     DeviceType.CDROM -> stringResource(R.string.pref_device_name_cdrom)
     DeviceType.DISK_RO -> stringResource(R.string.pref_device_name_disk_ro)
     DeviceType.DISK_RW -> stringResource(R.string.pref_device_name_disk_rw)
@@ -479,7 +500,6 @@ private fun PreviewSettingsScreen() {
                 onImageCreate = {},
                 onImageResize = { _, _ -> },
                 onActiveFunctions = {},
-                onApplySettings = {},
                 onDebugModeChange = {},
                 onSourceRepoOpen = {},
                 onOpenLogDir = {},

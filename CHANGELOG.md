@@ -10,6 +10,8 @@
 ### Unreleased
 
 * Merge upstream MSD 2.9.
+* Connect and disconnect devices immediately when their switch is changed and remove the separate "Apply settings" step.
+* Show the image name, type, and size for each device and move the active USB gadget functions to the debug section.
 
 ### MSD-KSU Version 2.6
 

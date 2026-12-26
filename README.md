@@ -64,7 +64,7 @@ The per-app option keeps the existing policy for other apps. Profile changes do 
 
 ### 5. Reboot and export an image
 
-Reboot after configuring Hybrid Mount and the app profiles. Open MSD-KSU, add a local CD-ROM or disk image, then apply the settings. If the launcher entry is missing or has a blank icon, recheck the launcher profile and restart the launcher after the reboot.
+Reboot after configuring Hybrid Mount and the app profiles. Open MSD-KSU, add a local CD-ROM or disk image, then turn on its switch. The image is connected to the computer immediately; a newly created image is blank and needs to be formatted from the computer first. Eject the drive on the computer before turning the switch off. If the launcher entry is missing or has a blank icon, recheck the launcher profile and restart the launcher after the reboot.
 
 MSD-KSU does not need to run in the background. Configured USB mass-storage devices remain available until disabled or the phone reboots.
 
