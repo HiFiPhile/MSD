@@ -1,1 +1,1 @@
-MSD-KSU 2.6: first signed fork release. Adds SELinux Hide compatibility through UID/certificate authentication, fixes FUSE-backed image access, and includes Hybrid Mount setup guidance. See [release notes](https://github.com/HiFiPhile/MSD/releases/tag/v2.6).
+MSD-KSU 2.9-ksu1: based on upstream MSD 2.9. Device switches now take effect immediately and there is no separate "Apply settings" step. See [release notes](https://github.com/HiFiPhile/MSD/releases/tag/v2.9-ksu1).

@@ -39,9 +39,14 @@ buildscript {
 
 typealias VersionTriple = Triple<String?, Int, ObjectId>
 
+// Fork releases are tagged as v<upstream major>.<upstream minor>-ksu<fork revision>. Upstream's own
+// v<major>.<minor> tags are ignored because they may also exist in clones of this repo.
+val releaseTagPattern = "v*-ksu*"
+val releaseTagRegex = Regex("^v(\\d+)\\.(\\d+)-ksu(\\d+)$")
+
 fun describeVersion(git: Git): VersionTriple {
     // jgit doesn't provide a nice way to get strongly-typed objects from its `describe` command
-    val describeStr = git.describe().setLong(true).call()
+    val describeStr = git.describe().setLong(true).setMatch(releaseTagPattern).call()
 
     return if (describeStr != null) {
         val pieces = describeStr.split('-').toMutableList()
@@ -66,27 +71,24 @@ fun describeVersion(git: Git): VersionTriple {
 
 fun getVersionCode(triple: VersionTriple): Int {
     val tag = triple.first
-    val (major, minor) = if (tag != null) {
-        if (!tag.startsWith('v')) {
-            throw IllegalArgumentException("Tag does not begin with 'v': $tag")
+    val (major, minor, revision) = if (tag != null) {
+        val match = requireNotNull(releaseTagRegex.matchEntire(tag)) {
+            "Tag is not in the form 'v<major>.<minor>-ksu<revision>': $tag"
         }
 
-        val pieces = tag.substring(1).split('.')
-        if (pieces.size != 2) {
-            throw IllegalArgumentException("Tag is not in the form 'v<major>.<minor>': $tag")
-        }
-
-        Pair(pieces[0].toInt(), pieces[1].toInt())
+        match.groupValues.drop(1).map { it.toInt() }
     } else {
-        Pair(0, 0)
+        listOf(0, 0, 0)
     }
 
-    // 8 bits for major version, 8 bits for minor version, and 8 bits for git commit count
-    assert(major in 0 until 1.shl(8))
-    assert(minor in 0 until 1.shl(8))
-    assert(triple.second in 0 until 1.shl(8))
+    // 7 bits for major version, 8 bits for minor version, 8 bits for fork revision, and 8 bits for
+    // git commit count. The count is saturated because merging an upstream release can add many
+    // commits, but it must never overflow into the fork revision.
+    require(major in 0 until 1.shl(7)) { "Major version out of range: $tag" }
+    require(minor in 0 until 1.shl(8)) { "Minor version out of range: $tag" }
+    require(revision in 0 until 1.shl(8)) { "Fork revision out of range: $tag" }
 
-    return major.shl(16) or minor.shl(8) or triple.second
+    return major.shl(24) or minor.shl(16) or revision.shl(8) or triple.second.coerceAtMost(0xff)
 }
 
 fun getVersionName(git: Git, triple: VersionTriple): String {

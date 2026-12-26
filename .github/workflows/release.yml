@@ -2,7 +2,8 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      # Not upstream's v<major>.<minor> tags.
+      - 'v*-ksu*'
 jobs:
   build-release:
     name: Build and stage signed release

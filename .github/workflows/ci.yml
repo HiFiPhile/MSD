@@ -15,14 +15,6 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      - name: Fetch upstream version baseline if missing
-        shell: bash
-        run: |
-          if ! git show-ref --verify --quiet refs/tags/v2.9; then
-              git fetch --no-tags https://github.com/chenxiaolong/MSD.git refs/tags/v2.9:refs/tags/v2.9
-              test "$(git rev-parse 'v2.9^{commit}')" = 83633f893455ee6cad518c849d2cf147ade5b11d
-          fi
-
       - name: Validate gradle wrapper checksum
         uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 

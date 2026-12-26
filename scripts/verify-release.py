@@ -14,10 +14,11 @@ import zipfile
 
 
 def main():
-    if len(sys.argv) != 2 or not re.fullmatch(r"v[0-9]+\.[0-9]+", sys.argv[1]):
-        raise SystemExit("Expected a vMAJOR.MINOR release tag")
+    match = re.fullmatch(r"v([0-9]+)\.([0-9]+)-ksu([0-9]+)", sys.argv[1]) if len(sys.argv) == 2 else None
+    if not match:
+        raise SystemExit("Expected a vMAJOR.MINOR-ksuREVISION release tag")
     version = sys.argv[1][1:]
-    major, minor = map(int, version.split("."))
+    major, minor, revision = map(int, match.groups())
     output = Path("app/build/distributions/release")
     module = output / f"MSD-KSU-{version}-release.zip"
     expected_pin = Path("release-signing-certificate.sha256").read_text().strip()
@@ -27,7 +28,7 @@ def main():
         assert props["id"] == "com.chiller3.msd"
         assert props["name"] == "MSD-KSU"
         assert props["version"] == "v" + version
-        assert int(props["versionCode"]) == (major << 16) | (minor << 8)
+        assert int(props["versionCode"]) == (major << 24) | (minor << 16) | (revision << 8)
         assert props["updateJson"] == "https://github.com/HiFiPhile/MSD/raw/master/app/module/updates/release/info.json"
         assert archive.read("client-cert.sha256").decode().strip() == expected_pin
         config = tomllib.loads(archive.read("examples/hybrid-mount.toml").decode())
