@@ -23,7 +23,6 @@ import com.chiller3.msd.daemon.ClientException
 import com.chiller3.msd.extension.toSingleLineString
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -156,19 +155,19 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
                 val devices = mutableListOf<UiDeviceInfo>()
 
-                for (device in prefs.devices) {
+                for ((uri, type) in prefs.devices) {
                     var path: String? = null
                     var size: Long? = null
 
                     try {
                         withContext(Dispatchers.IO) {
-                            openFd(device.uri, "r").use {
+                            openFd(uri, "r").use {
                                 path = getLocalPath(it)
                                 size = Os.lseek(it.fileDescriptor, 0, OsConstants.SEEK_END)
                             }
                         }
                     } catch (e: Exception) {
-                        Log.w(TAG, "Failed to query details of ${device.uri}", e)
+                        Log.w(TAG, "Failed to query details of $uri", e)
                         // Ignore this. The backing file likely got deleted. The user will get an
                         // error message when they try to use this file.
                     }
@@ -176,10 +175,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     // Given how low the kernel/hardware limit is for the number of mass storage
                     // devices, a dumb linear search is fast enough.
                     val activeDevice = activeDevices.find { it.uri.toFile().toString() == path }
-                    val deviceType = activeDevice?.type ?: device.type
+                    val deviceType = activeDevice?.type ?: type
 
                     devices.add(UiDeviceInfo(
-                        uri = device.uri,
+                        uri = uri,
                         localPath = path,
                         type = deviceType,
                         enabled = activeDevice != null,
@@ -262,7 +261,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun createDevice(uri: Uri, size: Long, mode: OpenMode) {
-        val (modeStr, createAlert) = when (mode) {
+        val [modeStr, createAlert] = when (mode) {
             OpenMode.CREATE -> "rwt" to Alert::CreateImageFailure
             // android-10.0.0_r1 is the first Android version that guaranteed that O_TRUNC is only
             // passed when 't' is present for "w" vs "wt" [1]. However, "rw" has never truncated

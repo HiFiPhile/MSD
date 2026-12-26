@@ -9,12 +9,35 @@
 
 ### Unreleased
 
+* Merge upstream MSD 2.9.
+
 ### MSD-KSU Version 2.6
 
 * Support KernelSU SELinux Hide using explicit UID and APK-certificate authentication.
 * Allow FUSE passthrough to use daemon file descriptors for emulated-storage images.
 * Rebrand the fork as MSD-KSU and document Hybrid Mount and KernelSU app profiles.
 * Publish signed release modules with a persistent fork key and update channel.
+
+### Version 2.9
+
+* Make error details dialog content scrollable ([PR #142])
+* Update dependencies ([PR #143])
+
+### Version 2.8
+
+* Update dependencies for 17 QPR2 ([PR #140])
+
+### Version 2.7
+
+* Update Simplified Chinese translations ([PR #137])
+* Update dependencies ([PR #138])
+
+### Version 2.6
+
+* Fix SELinux denials on certain devices when MediaProvider uses FUSE passthrough ([PR #130])
+* Switch from clap to winnow-args for command line argument parsing ([PR #134])
+  * Reduces `msd-tool` executable size by 14% to 18%.
+* Update dependencies ([PR #135])
 
 ### Version 2.5
 
@@ -255,3 +278,11 @@
 [PR #124]: https://github.com/chenxiaolong/MSD/pull/124
 [PR #125]: https://github.com/chenxiaolong/MSD/pull/125
 [PR #126]: https://github.com/chenxiaolong/MSD/pull/126
+[PR #130]: https://github.com/chenxiaolong/MSD/pull/130
+[PR #134]: https://github.com/chenxiaolong/MSD/pull/134
+[PR #135]: https://github.com/chenxiaolong/MSD/pull/135
+[PR #137]: https://github.com/chenxiaolong/MSD/pull/137
+[PR #138]: https://github.com/chenxiaolong/MSD/pull/138
+[PR #140]: https://github.com/chenxiaolong/MSD/pull/140
+[PR #142]: https://github.com/chenxiaolong/MSD/pull/142
+[PR #143]: https://github.com/chenxiaolong/MSD/pull/143

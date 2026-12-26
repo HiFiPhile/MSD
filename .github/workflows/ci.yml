@@ -18,19 +18,19 @@ jobs:
       - name: Fetch upstream version baseline if missing
         shell: bash
         run: |
-          if ! git show-ref --verify --quiet refs/tags/v2.5; then
-              git fetch --no-tags https://github.com/chenxiaolong/MSD.git refs/tags/v2.5:refs/tags/v2.5
-              test "$(git rev-parse 'v2.5^{commit}')" = bce6a5a45228b6567287f63909295a6291499f3c
+          if ! git show-ref --verify --quiet refs/tags/v2.9; then
+              git fetch --no-tags https://github.com/chenxiaolong/MSD.git refs/tags/v2.9:refs/tags/v2.9
+              test "$(git rev-parse 'v2.9^{commit}')" = 83633f893455ee6cad518c849d2cf147ade5b11d
           fi
 
       - name: Validate gradle wrapper checksum
-        uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: 'temurin'
-          java-version: 21
+          java-version: 25
           cache: gradle
 
       - name: Install cargo-android
@@ -48,7 +48,7 @@ jobs:
           rustup target add x86_64-linux-android
 
       - name: Cache Rust dependencies
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build and test
         # Debug build only since release builds require a signing key
